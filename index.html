@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>付款系統</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        :root {
+            --primary-color: #3498db;
+            --secondary-color: #2ecc71;
+            --background-color: #f4f7f6;
+            --card-bg: #fff;
+            --text-color: #333;
+            --border-color: #ddd;
+            --box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+        }
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: var(--background-color); color: var(--text-color); margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .container { width: 100%; max-width: 500px; padding: 40px; background: var(--card-bg); border-radius: 12px; box-shadow: var(--box-shadow); text-align: center; }
+        .page-content { display: none; }
+        .page-content.active { display: block; }
+
+        /* 管理者後台樣式 */
+        #admin-page h1 { color: var(--primary-color); }
+        .input-group { margin-bottom: 20px; text-align: left; }
+        label { display: block; font-weight: bold; margin-bottom: 8px; color: #555; }
+        input[type="text"], input[type="number"] { width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; box-sizing: border-box; font-size: 16px; }
+        button { width: 100%; padding: 15px; background-color: var(--primary-color); color: white; border: none; border-radius: 8px; font-size: 18px; cursor: pointer; transition: background-color 0.3s; }
+        button:hover { background-color: #2980b9; }
+        .link-display { margin-top: 30px; padding: 20px; background: #ecf0f1; border-radius: 8px; }
+        #payment-link { word-wrap: break-word; font-size: 14px; color: #555; text-align: left;}
+        #qrcode { margin-top: 20px; padding: 10px; background: white; border: 1px solid #ddd; display: inline-block; }
+        #order-list { margin-top: 30px; text-align: left; border-top: 1px solid #ddd; padding-top: 20px; }
+        #order-list h3 { color: #2c3e50; }
+        .order-item { 
+            background: #fff; border: 1px solid #eee; padding: 15px; border-radius: 8px; margin-bottom: 10px; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+        }
+        .order-item-info { flex-grow: 1; }
+        .order-item .status { font-weight: bold; }
+        .order-item .status.pending { color: orange; }
+        .order-item .status.completed { color: green; }
+        /* 訂單資訊不換行優化 */
+        .order-item-info p { 
+            margin: 5px 0; 
+            line-height: 1.2;
+        }
+        .order-item-info p strong {
+            display: inline-block; 
+            min-width: 60px; 
+            text-align: left;
+        }
+        /* 刪除按鈕樣式優化 */
+        .order-item .delete-btn {
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            padding: 5px 10px; 
+            border-radius: 4px; 
+            font-size: 0.9em; 
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-left: 15px;
+            flex-shrink: 0;
+            width: auto;
+        }
+        .order-item .delete-btn:hover { background-color: #c0392b; }
+        
+        /* 一鍵複製按鈕樣式 */
+        .copy-btn { 
+            background-color: #f39c12; 
+            color: white; 
+            padding: 10px 15px; 
+            margin-top: 10px;
+            font-size: 16px;
+            width: 100%;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            display: block;
+        }
+        .copy-btn:hover { background-color: #e67e22; }
+
+        /* 顧客付款頁面樣式 */
+        #payment-page { text-align: left; }
+        #payment-page h1 { color: var(--secondary-color); text-align: center; margin-bottom: 5px; }
+        .info-section { margin-top: 30px; }
+        .info-section p { font-size: 1.1em; margin: 10px 0; }
+        .info-section span { font-weight: bold; color: var(--secondary-color); }
+        .btn-pay { width: 100%; padding: 15px; background-color: var(--secondary-color); color: white; border: none; border-radius: 8px; font-size: 18px; font-weight: bold; cursor: pointer; transition: background-color 0.3s; margin-top: 20px;}
+        .btn-pay:hover { background-color: #27ae60; }
+        /* 友善錯誤訊息樣式 */
+        .error-text { color: red; margin-top: 5px; font-size: 0.9em; font-weight: bold; }
+        
+        /* 感謝頁面樣式 */
+        #thank-you-page { text-align: center; padding: 40px 20px; }
+        #thank-you-page h2 { color: var(--secondary-color); font-size: 2.5em; margin-bottom: 10px; }
+        #thank-you-page p { font-size: 1.2em; line-height: 1.6; color: #555; }
+        #thank-you-page .footer-text { font-style: italic; font-size: 1.1em; margin-top: 20px; color: #777; }
+        
+        /* 連結失效頁面 */
+        #invalid-page { text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="admin-page" class="page-content active">
+            <h1>付款管理系統</h1>
+            <p>在這裡產生付款連結與二維碼</p>
+            <div class="input-group">
+                <label for="item">付款項目名稱</label>
+                <input type="text" id="item" required>
+            </div>
+            <div class="input-group">
+                <label for="amount">付款金額</label>
+                <input type="number" id="amount" required>
+            </div>
+            <div class="input-group">
+                <label for="note">備註 (顧客可見)</label>
+                <input type="text" id="note">
+            </div>
+
+            <button onclick="generateLink()">產生付款連結及二維碼</button>
+            
+            <div class="link-display" style="display: none;">
+                <p>請將此連結或二維碼分享給顧客：</p>
+                <a id="payment-link" href="#" target="_blank"></a>
+                <button id="copy-link-btn" class="copy-btn" onclick="copyLink()">一鍵複製連結</button>
+                <div id="qrcode"></div>
+            </div>
+            
+            <div id="order-list">
+                <h3>訂單狀態 (每 5 秒自動更新)</h3>
+                <div id="orders-container"></div>
+            </div>
+        </div>
+
+        <div id="payment-page" class="page-content">
+            <h1>付款頁面</h1>
+            <p style="text-align: center;">請確認您的付款資訊</p>
+            <div id="payment-info-container">
+                <div class="info-section">
+                    <p>付款項目：<span id="display-item"></span></p>
+                    <p>付款金額：<span id="display-amount"></span> 元</p>
+                    <p id="display-note-group" style="margin-top: 15px; border-top: 1px dashed #ccc; padding-top: 10px; text-align: left; display: none;">
+                        <strong>備註：</strong> <span id="display-note" style="color: #c0392b; font-weight: normal;"></span>
+                    </p>
+                </div>
+                <div class="input-group">
+                    <label for="customerName">您的姓名</label>
+                    <input type="text" id="customerName" required>
+                    <p id="name-error" class="error-text" style="display: none;">請輸入您的姓名才能付款！</p>
+                </div>
+                <button class="btn-pay" onclick="simulatePayment()">確認資訊並付款</button>
+            </div>
+        </div>
+
+        <div id="thank-you-page" class="page-content">
+            <h2>感謝您的付款！</h2>
+            <p>希望我們能在日後看見您</p>
+            <p>祝您平安、健康！</p>
+            <p class="footer-text">~~~謝謝光臨~~~</p>
+        </div>
+
+        <div id="invalid-page" class="page-content">
+            <h1>此連結已失效</h1>
+            <p>此筆訂單已完成付款或已過期，無法再次使用。</p>
+        </div>
+    </div>
+
+    <script>
+        const adminPage = document.getElementById('admin-page');
+        const paymentPage = document.getElementById('payment-page');
+        const thankYouPage = document.getElementById('thank-you-page');
+        const invalidPage = document.getElementById('invalid-page');
+        const ordersContainer = document.getElementById('orders-container');
+
+        // 定時器變數
+        let autoRefreshInterval;
+
+        // 初始化：從 localStorage 載入訂單
+        let orders = JSON.parse(localStorage.getItem('orders')) || [];
+
+        function saveOrders() {
+            localStorage.setItem('orders', JSON.stringify(orders));
+            renderOrders();
+        }
+
+        // 渲染訂單列表
+        function renderOrders() {
+            ordersContainer.innerHTML = '';
+            orders.forEach(order => {
+                const orderDiv = document.createElement('div');
+                orderDiv.className = 'order-item';
+                orderDiv.setAttribute('data-id', order.id);
+
+                const statusClass = order.status === 'completed' ? 'completed' : 'pending';
+                
+                const orderInfo = document.createElement('div');
+                orderInfo.className = 'order-item-info';
+                orderInfo.innerHTML = `
+                    <p><strong>訂單號：</strong> ${order.id.substring(0, 8)}</p>
+                    <p><strong>項目：</strong> ${order.item}</p>
+                    <p><strong>金額：</strong> ${order.amount} 元</p>
+                    <p><strong>狀態：</strong> <span class="status ${statusClass}">${order.status === 'completed' ? '已付款' : '待付款'}</span></p>
+                    ${order.customerName ? `<p><strong>付款人：</strong> ${order.customerName}</p>` : ''}
+                    ${order.note ? `<p style="font-size: 0.9em; color: #7f8c8d;">備註：${order.note}</p>` : ''}
+                `;
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.textContent = '刪除';
+                deleteBtn.onclick = () => deleteOrder(order.id);
+
+                orderDiv.appendChild(orderInfo);
+                orderDiv.appendChild(deleteBtn);
+                ordersContainer.prepend(orderDiv);
+            });
+        }
+        
+        // 刪除訂單
+        function deleteOrder(id) {
+            if (confirm('您確定要刪除這筆訂單嗎？')) {
+                orders = orders.filter(order => order.id !== id);
+                saveOrders();
+            }
+        }
+
+        // 啟動定時自動更新 (僅在管理者後台啟用)
+        function startAutoRefresh() {
+            // 清除任何舊的定時器
+            if (autoRefreshInterval) clearInterval(autoRefreshInterval);
+            
+            // 每 5 秒自動更新
+            autoRefreshInterval = setInterval(() => {
+                if (adminPage.classList.contains('active')) {
+                    renderOrders();
+                    // 這裡會顯示 Console 訊息，方便您檢查是否正常運行
+                    // console.log('Orders refreshed automatically.'); 
+                }
+            }, 5000);
+        }
+
+        // 一鍵複製連結功能
+        function copyLink() {
+            const linkElement = document.getElementById('payment-link');
+            const linkToCopy = linkElement.href;
+            
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(linkToCopy).then(() => {
+                    alert('付款連結已複製到剪貼簿！');
+                }).catch(err => {
+                    console.error('Could not copy text: ', err);
+                    alert('複製失敗，請手動複製連結。');
+                });
+            } else {
+                alert('您的瀏覽器不支援一鍵複製，請手動複製連結。');
+            }
+        }
+
+        // 管理者：生成連結和二維碼
+        function generateLink() {
+            const item = document.getElementById('item').value.trim();
+            const amount = document.getElementById('amount').value.trim();
+            const note = document.getElementById('note').value.trim(); 
+
+            if (!item || !amount) {
+                alert('請輸入付款項目和金額！');
+                return;
+            }
+
+            const uniqueId = Date.now() + '-' + Math.random().toString(36).substring(2, 8);
+            
+            const newOrder = {
+                id: uniqueId,
+                item: item,
+                amount: amount,
+                status: 'pending',
+                customerName: null,
+                note: note 
+            };
+            orders.push(newOrder);
+            saveOrders();
+
+            // 簡潔連結：只包含 ID
+            const paymentUrl = `${window.location.href.split('?')[0]}?id=${uniqueId}`;
+            
+            const linkElement = document.getElementById('payment-link');
+            linkElement.textContent = paymentUrl;
+            linkElement.href = paymentUrl;
+            
+            document.querySelector('.link-display').style.display = 'block';
+
+            document.getElementById('qrcode').innerHTML = '';
+            
+            new QRCode(document.getElementById('qrcode'), {
+                text: paymentUrl,
+                width: 180,
+                height: 180,
+                colorDark : "#000000",
+                colorLight : "#ffffff",
+                correctLevel : QRCode.CorrectLevel.H
+            });
+        }
+
+        // 顧客：模擬付款
+        function simulatePayment() {
+            const customerNameInput = document.getElementById('customerName');
+            const customerName = customerNameInput.value.trim();
+            const nameError = document.getElementById('name-error');
+
+            // 友善的錯誤訊息檢查
+            if (!customerName) {
+                nameError.style.display = 'block';
+                customerNameInput.focus();
+                return;
+            } else {
+                nameError.style.display = 'none';
+            }
+
+            const params = new URLSearchParams(window.location.search);
+            const itemId = params.get('id');
+
+            const orderIndex = orders.findIndex(o => o.id === itemId);
+            if (orderIndex !== -1) {
+                orders[orderIndex].status = 'completed';
+                orders[orderIndex].customerName = customerName;
+                saveOrders();
+            }
+
+            alert('付款成功！');
+
+            paymentPage.classList.remove('active');
+            thankYouPage.classList.add('active');
+        }
+
+        // 檢查 URL 參數，決定顯示哪個頁面
+        document.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const itemId = params.get('id');
+            
+            if (itemId) { // 顧客付款頁面
+                // 清除自動更新定時器 (顧客頁面不需要更新)
+                if (autoRefreshInterval) clearInterval(autoRefreshInterval);
+
+                const existingOrder = orders.find(o => o.id === itemId);
+
+                // 處理連結無效或資料遺失
+                if (!existingOrder || existingOrder.status === 'completed') {
+                    adminPage.classList.remove('active');
+                    paymentPage.classList.remove('active');
+                    thankYouPage.classList.remove('active');
+
+                    if (!existingOrder) {
+                        document.querySelector('#invalid-page h1').textContent = '訂單資料遺失或無效';
+                        document.querySelector('#invalid-page p').textContent = '您點擊的連結無效或訂單資料已從管理者端清除。';
+                    } else {
+                        document.querySelector('#invalid-page h1').textContent = '此連結已失效';
+                        document.querySelector('#invalid-page p').textContent = '此筆訂單已完成付款或已過期，無法再次使用。';
+                    }
+                    invalidPage.classList.add('active');
+                    return;
+                }
+
+                // 顯示付款頁面並從 local storage 載入資料
+                adminPage.classList.remove('active');
+                paymentPage.classList.add('active');
+                
+                document.getElementById('display-item').textContent = existingOrder.item;
+                document.getElementById('display-amount').textContent = existingOrder.amount;
+                
+                // 顯示備註
+                if (existingOrder.note) {
+                    document.getElementById('display-note').textContent = existingOrder.note;
+                    document.getElementById('display-note-group').style.display = 'block';
+                } else {
+                    document.getElementById('display-note-group').style.display = 'none';
+                }
+
+            } else { // 管理者後台頁面
+                adminPage.classList.add('active');
+                paymentPage.classList.remove('active');
+                renderOrders();
+                
+                // 啟動定時自動更新
+                startAutoRefresh();
+            }
+        });
+    </script>
+</body>
+</html>
